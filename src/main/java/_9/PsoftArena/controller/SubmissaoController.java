@@ -73,4 +73,19 @@ public class SubmissaoController {
         List<SubmissaoResponse> submissoes = submissaoService.listarPorAtividade(atividadeId);
         return ResponseEntity.ok(submissoes);
     }
+
+    @PostMapping("/{id}/reprocessar")
+    public ResponseEntity<Void> reprocessar(@PathVariable Long id,
+                                            @RequestParam String matriculaProfessor) {
+        submissaoService.reprocessar(id, matriculaProfessor);
+        return ResponseEntity.accepted().build();
+    }
+
+    // PARA TESTEEES
+
+    @PostMapping("/{id}/forcar-falha")
+    public void forcarFalha(@PathVariable Long id) {
+        submissaoService.iniciarProcessamento(id);
+        submissaoService.registrarFalha(id, "Falha simulada");
+    }
 }

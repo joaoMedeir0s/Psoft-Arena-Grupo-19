@@ -102,4 +102,10 @@ public class Turma {
     public boolean podeParticiparAtividade(Estudante estudante) {
         return estudante != null && this.estudantes.contains(estudante);
     }
+
+    public boolean isResponsavel(Matricula matricula) {
+        return matricula != null
+            && this.professor != null
+            && matricula.equals(this.professor.getMatriculaDocente());
+    }
 }

@@ -4,7 +4,6 @@ import java.util.List;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -14,11 +13,13 @@ import _9.PsoftArena.domain.model.AvaliacaoFinal;
 import _9.PsoftArena.domain.model.Estudante;
 import _9.PsoftArena.domain.model.Matricula;
 import _9.PsoftArena.domain.model.NotificadorSubmissao;
+import _9.PsoftArena.domain.model.Professor;
 import _9.PsoftArena.domain.model.Submissao;
 import _9.PsoftArena.dto.request.SubmissaoRequest;
 import _9.PsoftArena.dto.response.SubmissaoResponse;
 import _9.PsoftArena.repository.AtividadeRepository;
 import _9.PsoftArena.repository.EstudanteRepository;
+import _9.PsoftArena.repository.ProfessorRepository;
 import _9.PsoftArena.repository.SubmissaoRepository;
 
 @Service
@@ -27,6 +28,7 @@ public class SubmissaoService {
     private final SubmissaoRepository submissaoRepository;
     private final AtividadeRepository atividadeRepository;
     private final EstudanteRepository estudanteRepository;
+    private final ProfessorRepository professorRepository;
     private final List<NotificadorSubmissao> notificadores;
     private final ApplicationEventPublisher eventPublisher;
     private final FilaAvaliacao filaAvaliacao;
@@ -35,12 +37,14 @@ public class SubmissaoService {
             SubmissaoRepository submissaoRepository,
             AtividadeRepository atividadeRepository,
             EstudanteRepository estudanteRepository,
+            ProfessorRepository professorRepository,
             List<NotificadorSubmissao> notificadores,
             ApplicationEventPublisher eventPublisher,
             FilaAvaliacao filaAvaliacao) {
         this.submissaoRepository = submissaoRepository;
         this.atividadeRepository = atividadeRepository;
         this.estudanteRepository = estudanteRepository;
+        this.professorRepository = professorRepository;
         this.notificadores = notificadores;
         this.eventPublisher = eventPublisher;
         this.filaAvaliacao = filaAvaliacao;
@@ -96,6 +100,12 @@ public class SubmissaoService {
      */
     @Transactional(readOnly = true)
     public SubmissaoResponse buscarPorId(Long id) {
+        if (id == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "ID da submissão é obrigatório."
+            );
+        }
         Submissao submissao = submissaoRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Submissão não encontrada com ID: " + id));
@@ -153,11 +163,7 @@ public class SubmissaoService {
     @Transactional
     public void iniciarProcessamento(Long id) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-            ));
+        Submissao submissao = buscarComObservadores(id);
 
         submissao.iniciarProcessamento();
 
@@ -167,11 +173,7 @@ public class SubmissaoService {
     @Transactional
     public void registrarFalha(Long id, String motivo) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-        ));
+        Submissao submissao = buscarComObservadores(id); 
 
     submissao.registrarFalha(motivo);
 
@@ -183,15 +185,66 @@ public class SubmissaoService {
             Long id,
             AvaliacaoFinal avaliacaoFinal) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-            ));
+        Submissao submissao = buscarComObservadores(id); 
 
         submissao.concluir(avaliacaoFinal);
 
         submissaoRepository.save(submissao);
+    }
+
+    private Professor buscarProfessorPorMatricula(String codigoMatricula) {
+        return professorRepository.findById(new Matricula(codigoMatricula))
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Professor não encontrado com matrícula: " + codigoMatricula));
+    }
+
+    @Transactional
+    public void reprocessar(Long submissaoId, String matriculaProfessor) {
+        if (submissaoId == null || matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "IDs de submissão e professor são obrigatórios."
+            );
+        }
+
+        Professor professor = buscarProfessorPorMatricula(matriculaProfessor);
+        Submissao s = buscarComObservadores(submissaoId);
+
+        if (!s.getAtividade().getTurma().isResponsavel(professor.getMatriculaDocente())) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Este professor não é responsável pela turma desta atividade.");
+        }
+
+        try {
+            s.reprocessar();
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "A submissão precisa estar em status FALHA para ser reprocessada."
+            );
+        }
+        submissaoRepository.save(s);
+
+        eventPublisher.publishEvent(new SubmissaoEnfileiradaEvent(s.getId()));
+    }
+
+    private Submissao buscarComObservadores(Long id) {
+        if (id == null) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "ID da submissão é obrigatório."
+            );
+        }
+        Submissao s = submissaoRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Submissão não encontrada."));
+
+        if (notificadores != null) {
+            notificadores.forEach(s::adicionarObservador);
+        }
+        return s;
     }
 
 }
