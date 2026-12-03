@@ -4,21 +4,25 @@ import java.util.List;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import _9.PsoftArena.domain.model.Atividade;
 import _9.PsoftArena.domain.model.AvaliacaoFinal;
+import _9.PsoftArena.domain.model.ConsultaResultadoAvaliacao;
 import _9.PsoftArena.domain.model.Estudante;
 import _9.PsoftArena.domain.model.Matricula;
 import _9.PsoftArena.domain.model.NotificadorSubmissao;
+import _9.PsoftArena.domain.model.Professor;
+import _9.PsoftArena.domain.model.StatusSubmissao;
 import _9.PsoftArena.domain.model.Submissao;
 import _9.PsoftArena.dto.request.SubmissaoRequest;
+import _9.PsoftArena.dto.response.ConsultaResultadoAvaliacaoResponse;
 import _9.PsoftArena.dto.response.SubmissaoResponse;
 import _9.PsoftArena.repository.AtividadeRepository;
 import _9.PsoftArena.repository.EstudanteRepository;
+import _9.PsoftArena.repository.ProfessorRepository;
 import _9.PsoftArena.repository.SubmissaoRepository;
 
 @Service
@@ -27,6 +31,7 @@ public class SubmissaoService {
     private final SubmissaoRepository submissaoRepository;
     private final AtividadeRepository atividadeRepository;
     private final EstudanteRepository estudanteRepository;
+    private final ProfessorRepository professorRepository;
     private final List<NotificadorSubmissao> notificadores;
     private final ApplicationEventPublisher eventPublisher;
     private final FilaAvaliacao filaAvaliacao;
@@ -35,12 +40,14 @@ public class SubmissaoService {
             SubmissaoRepository submissaoRepository,
             AtividadeRepository atividadeRepository,
             EstudanteRepository estudanteRepository,
+            ProfessorRepository professorRepository,
             List<NotificadorSubmissao> notificadores,
             ApplicationEventPublisher eventPublisher,
             FilaAvaliacao filaAvaliacao) {
         this.submissaoRepository = submissaoRepository;
         this.atividadeRepository = atividadeRepository;
         this.estudanteRepository = estudanteRepository;
+        this.professorRepository = professorRepository;
         this.notificadores = notificadores;
         this.eventPublisher = eventPublisher;
         this.filaAvaliacao = filaAvaliacao;
@@ -96,6 +103,12 @@ public class SubmissaoService {
      */
     @Transactional(readOnly = true)
     public SubmissaoResponse buscarPorId(Long id) {
+        if (id == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "ID da submissão é obrigatório."
+            );
+        }
         Submissao submissao = submissaoRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Submissão não encontrada com ID: " + id));
@@ -153,11 +166,7 @@ public class SubmissaoService {
     @Transactional
     public void iniciarProcessamento(Long id) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-            ));
+        Submissao submissao = buscarComObservadores(id);
 
         submissao.iniciarProcessamento();
 
@@ -167,11 +176,7 @@ public class SubmissaoService {
     @Transactional
     public void registrarFalha(Long id, String motivo) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-        ));
+        Submissao submissao = buscarComObservadores(id); 
 
     submissao.registrarFalha(motivo);
 
@@ -183,15 +188,139 @@ public class SubmissaoService {
             Long id,
             AvaliacaoFinal avaliacaoFinal) {
 
-        Submissao submissao = submissaoRepository.findById(id)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND,
-                "Submissão não encontrada."
-            ));
+        Submissao submissao = buscarComObservadores(id); 
 
         submissao.concluir(avaliacaoFinal);
 
         submissaoRepository.save(submissao);
+    }
+
+    private Professor buscarProfessorPorMatricula(String codigoMatricula) {
+        return professorRepository.findById(new Matricula(codigoMatricula))
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Professor não encontrado com matrícula: " + codigoMatricula));
+    }
+
+    @Transactional
+    public void reprocessar(Long submissaoId, String matriculaProfessor) {
+        if (submissaoId == null || matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "IDs de submissão e professor são obrigatórios."
+            );
+        }
+
+        Professor professor = buscarProfessorPorMatricula(matriculaProfessor);
+        Submissao s = buscarComObservadores(submissaoId);
+
+        if (!s.getAtividade().getTurma().isResponsavel(professor.getMatriculaDocente())) {
+            throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Este professor não é responsável pela turma desta atividade.");
+        }
+
+        try {
+            s.reprocessar();
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "A submissão precisa estar em status FALHA para ser reprocessada."
+            );
+        }
+        submissaoRepository.save(s);
+
+        eventPublisher.publishEvent(new SubmissaoEnfileiradaEvent(s.getId()));
+    }
+
+    private Submissao buscarComObservadores(Long id) {
+        if (id == null) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "ID da submissão é obrigatório."
+            );
+        }
+        Submissao s = submissaoRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND, "Submissão não encontrada."));
+
+        if (notificadores != null) {
+            notificadores.forEach(s::adicionarObservador);
+        }
+        return s;
+    }
+
+    /**
+     * US11: Consulta o resultado da avaliação de uma submissão (somente para o estudante dono e após conclusão).
+     */
+    @Transactional(readOnly = true)
+    public ConsultaResultadoAvaliacaoResponse consultarResultado(Long submissaoId, String matriculaEstudante) {
+        if (submissaoId == null || matriculaEstudante == null || matriculaEstudante.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID da submissão e matrícula do estudante são obrigatórios.");
+        }
+
+        Submissao submissao = submissaoRepository.findById(submissaoId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Submissão não encontrada com ID: " + submissaoId));
+        Estudante estudante = buscarEstudantePorMatricula(matriculaEstudante);
+
+        try {
+            ConsultaResultadoAvaliacao consulta = new ConsultaResultadoAvaliacao(submissao, estudante);
+            return ConsultaResultadoAvaliacaoResponse.from(consulta);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, e.getMessage());
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
+    }
+
+    /**
+     * US13: Consulta o histórico completo de submissões do próprio estudante.
+     */
+    @Transactional(readOnly = true)
+    public List<SubmissaoResponse> listarHistoricoPorEstudante(String matriculaEstudante) {
+        if (matriculaEstudante == null || matriculaEstudante.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Matrícula do estudante é obrigatória.");
+        }
+
+        Estudante estudante = buscarEstudantePorMatricula(matriculaEstudante);
+
+        return submissaoRepository.findByEstudanteOrderByDataHoraSubmissaoDesc(estudante)
+                .stream()
+                .map(SubmissaoResponse::fromEntity)
+                .toList();
+    }
+
+    /**
+     * US14: Lista as submissões de uma atividade para o professor responsável, com filtro opcional por status.
+     */
+    @Transactional(readOnly = true)
+    public List<SubmissaoResponse> listarPorAtividadeEProfessor(
+            Long atividadeId,
+            String matriculaProfessor,
+            StatusSubmissao status) {
+
+        if (atividadeId == null || matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID da atividade e matrícula do professor são obrigatórios.");
+        }
+
+        Atividade atividade = buscarAtividadePorId(atividadeId);
+        Professor professor = buscarProfessorPorMatricula(matriculaProfessor);
+
+        if (!atividade.pertenceAoProfessor(professor)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Acesso negado: o professor não é responsável pela turma desta atividade (US14)."
+            );
+        }
+
+        List<Submissao> submissoes = (status != null)
+                ? submissaoRepository.findByAtividadeAndStatusAtualOrderByDataHoraSubmissaoDesc(atividade, status)
+                : submissaoRepository.findByAtividadeOrderByDataHoraSubmissaoDesc(atividade);
+
+        return submissoes.stream()
+                .map(SubmissaoResponse::fromEntity)
+                .toList();
     }
 
 }
