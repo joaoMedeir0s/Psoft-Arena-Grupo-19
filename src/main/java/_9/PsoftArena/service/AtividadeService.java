@@ -22,6 +22,12 @@ import _9.PsoftArena.repository.TurmaRepository;
 import _9.PsoftArena.dto.response.AtividadeResponse;
 import _9.PsoftArena.dto.request.ConfiguracaoLLMRequest;
 import _9.PsoftArena.dto.request.AtividadeRequest;
+import _9.PsoftArena.domain.model.Professor;
+import _9.PsoftArena.domain.model.RelatorioDesempenhoAtividade;
+import _9.PsoftArena.domain.model.Submissao;
+import _9.PsoftArena.dto.response.RelatorioDesempenhoAtividadeResponse;
+import _9.PsoftArena.repository.ProfessorRepository;
+import _9.PsoftArena.repository.SubmissaoRepository;
 
 @Service
 public class AtividadeService {
@@ -31,18 +37,24 @@ public class AtividadeService {
     private final ProblemaRepository problemaRepository;
     private final EstrategiaRepository estrategiaRepository;
     private final EstudanteRepository estudanteRepository;
+    private final ProfessorRepository professorRepository;
+    private final SubmissaoRepository submissaoRepository;
 
     public AtividadeService(
             AtividadeRepository atividadeRepository,
             TurmaRepository turmaRepository,
             ProblemaRepository problemaRepository,
             EstrategiaRepository estrategiaRepository,
-            EstudanteRepository estudanteRepository) {
+            EstudanteRepository estudanteRepository,
+            ProfessorRepository professorRepository,
+            SubmissaoRepository submissaoRepository) {
         this.atividadeRepository = atividadeRepository;
         this.turmaRepository = turmaRepository;
         this.problemaRepository = problemaRepository;
         this.estrategiaRepository = estrategiaRepository;
         this.estudanteRepository = estudanteRepository;
+        this.professorRepository = professorRepository;
+        this.submissaoRepository = submissaoRepository;
     }
 
     /**
@@ -172,5 +184,39 @@ public class AtividadeService {
         return estudanteRepository.findById(new Matricula(codigoMatricula))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Estudante não encontrado com matrícula: " + codigoMatricula));
+    }
+
+    /**
+     * US15: Consulta o desempenho geral da turma e o desempenho individual dos estudantes
+     * em uma atividade concluída, restrito ao professor responsável pela turma.
+     */
+    @Transactional(readOnly = true)
+    public RelatorioDesempenhoAtividadeResponse consultarDesempenho(Long atividadeId, String matriculaProfessor) {
+        if (atividadeId == null || matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "ID da atividade e matrícula do professor são obrigatórios."
+            );
+        }
+
+        Atividade atividade = buscarAtividadePorId(atividadeId);
+        Professor professor = professorRepository.findById(new Matricula(matriculaProfessor))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Professor não encontrado com matrícula: " + matriculaProfessor));
+
+        if (!atividade.pertenceAoProfessor(professor)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Acesso negado: o professor não é responsável pela turma desta atividade (US15)."
+            );
+        }
+
+        try {
+            List<Submissao> submissoes = submissaoRepository.findByAtividadeOrderByDataHoraSubmissaoDesc(atividade);
+            RelatorioDesempenhoAtividade relatorio = atividade.gerarRelatorioDesempenho(submissoes);
+            return RelatorioDesempenhoAtividadeResponse.from(relatorio);
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
     }
 }

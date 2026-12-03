@@ -10,12 +10,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 import _9.PsoftArena.domain.model.Atividade;
 import _9.PsoftArena.domain.model.AvaliacaoFinal;
+import _9.PsoftArena.domain.model.ConsultaResultadoAvaliacao;
 import _9.PsoftArena.domain.model.Estudante;
 import _9.PsoftArena.domain.model.Matricula;
 import _9.PsoftArena.domain.model.NotificadorSubmissao;
 import _9.PsoftArena.domain.model.Professor;
+import _9.PsoftArena.domain.model.StatusSubmissao;
 import _9.PsoftArena.domain.model.Submissao;
 import _9.PsoftArena.dto.request.SubmissaoRequest;
+import _9.PsoftArena.dto.response.ConsultaResultadoAvaliacaoResponse;
 import _9.PsoftArena.dto.response.SubmissaoResponse;
 import _9.PsoftArena.repository.AtividadeRepository;
 import _9.PsoftArena.repository.EstudanteRepository;
@@ -245,6 +248,79 @@ public class SubmissaoService {
             notificadores.forEach(s::adicionarObservador);
         }
         return s;
+    }
+
+    /**
+     * US11: Consulta o resultado da avaliação de uma submissão (somente para o estudante dono e após conclusão).
+     */
+    @Transactional(readOnly = true)
+    public ConsultaResultadoAvaliacaoResponse consultarResultado(Long submissaoId, String matriculaEstudante) {
+        if (submissaoId == null || matriculaEstudante == null || matriculaEstudante.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID da submissão e matrícula do estudante são obrigatórios.");
+        }
+
+        Submissao submissao = submissaoRepository.findById(submissaoId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Submissão não encontrada com ID: " + submissaoId));
+        Estudante estudante = buscarEstudantePorMatricula(matriculaEstudante);
+
+        try {
+            ConsultaResultadoAvaliacao consulta = new ConsultaResultadoAvaliacao(submissao, estudante);
+            return ConsultaResultadoAvaliacaoResponse.from(consulta);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, e.getMessage());
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, e.getMessage());
+        }
+    }
+
+    /**
+     * US13: Consulta o histórico completo de submissões do próprio estudante.
+     */
+    @Transactional(readOnly = true)
+    public List<SubmissaoResponse> listarHistoricoPorEstudante(String matriculaEstudante) {
+        if (matriculaEstudante == null || matriculaEstudante.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Matrícula do estudante é obrigatória.");
+        }
+
+        Estudante estudante = buscarEstudantePorMatricula(matriculaEstudante);
+
+        return submissaoRepository.findByEstudanteOrderByDataHoraSubmissaoDesc(estudante)
+                .stream()
+                .map(SubmissaoResponse::fromEntity)
+                .toList();
+    }
+
+    /**
+     * US14: Lista as submissões de uma atividade para o professor responsável, com filtro opcional por status.
+     */
+    @Transactional(readOnly = true)
+    public List<SubmissaoResponse> listarPorAtividadeEProfessor(
+            Long atividadeId,
+            String matriculaProfessor,
+            StatusSubmissao status) {
+
+        if (atividadeId == null || matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID da atividade e matrícula do professor são obrigatórios.");
+        }
+
+        Atividade atividade = buscarAtividadePorId(atividadeId);
+        Professor professor = buscarProfessorPorMatricula(matriculaProfessor);
+
+        if (!atividade.pertenceAoProfessor(professor)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Acesso negado: o professor não é responsável pela turma desta atividade (US14)."
+            );
+        }
+
+        List<Submissao> submissoes = (status != null)
+                ? submissaoRepository.findByAtividadeAndStatusAtualOrderByDataHoraSubmissaoDesc(atividade, status)
+                : submissaoRepository.findByAtividadeOrderByDataHoraSubmissaoDesc(atividade);
+
+        return submissoes.stream()
+                .map(SubmissaoResponse::fromEntity)
+                .toList();
     }
 
 }

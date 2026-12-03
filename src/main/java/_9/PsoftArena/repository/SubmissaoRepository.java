@@ -35,4 +35,19 @@ public interface SubmissaoRepository extends JpaRepository<Submissao, Long> {
      * Consulta auxiliar para recuperação ou monitoramento da fila (ex: buscar submissões EM_FILA).
      */
     List<Submissao> findByStatusAtual(StatusSubmissao statusAtual);
+
+    /**
+     * US13: Lista todo o histórico de submissões realizadas por um estudante,
+     * ordenado da mais recente para a mais antiga.
+     */
+    List<Submissao> findByEstudanteOrderByDataHoraSubmissaoDesc(Estudante estudante);
+
+    /**
+     * US14: Lista as submissões de uma atividade filtradas por status específico,
+     * ordenadas da mais recente para a mais antiga.
+     */
+    List<Submissao> findByAtividadeAndStatusAtualOrderByDataHoraSubmissaoDesc(
+            Atividade atividade,
+            StatusSubmissao statusAtual
+    );
 }

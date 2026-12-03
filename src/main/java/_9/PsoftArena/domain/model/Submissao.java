@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -179,5 +180,19 @@ public class Submissao {
                 "Apenas submissões com status FALHA podem ser reprocessadas.");
         }
         alterarStatus(StatusSubmissao.EM_FILA, "Reprocessamento solicitado pelo professor.");
+    }
+
+    public boolean isResultadoDisponivel() {
+        return this.statusAtual == StatusSubmissao.CONCLUIDA && this.avaliacaoFinal != null;
+    }
+
+    public boolean pertenceAoEstudante(Estudante estudante) {
+        return estudante != null
+                && this.estudante != null
+                && Objects.equals(this.estudante, estudante);
+    }
+
+    public boolean podeSerProcessada() {
+        return this.statusAtual == StatusSubmissao.EM_FILA;
     }
 }
