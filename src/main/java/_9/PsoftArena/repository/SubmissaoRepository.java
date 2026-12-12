@@ -9,6 +9,7 @@ import _9.PsoftArena.domain.model.Atividade;
 import _9.PsoftArena.domain.model.Estudante;
 import _9.PsoftArena.domain.model.StatusSubmissao;
 import _9.PsoftArena.domain.model.Submissao;
+import _9.PsoftArena.domain.model.Turma;
 
 @Repository
 public interface SubmissaoRepository extends JpaRepository<Submissao, Long> {
@@ -49,5 +50,10 @@ public interface SubmissaoRepository extends JpaRepository<Submissao, Long> {
     List<Submissao> findByAtividadeAndStatusAtualOrderByDataHoraSubmissaoDesc(
             Atividade atividade,
             StatusSubmissao statusAtual
+    );
+
+    List<Submissao> findByAtividadeTurmaAndEstudanteOrderByVersaoAsc(
+            Turma turma,
+            Estudante estudante
     );
 }

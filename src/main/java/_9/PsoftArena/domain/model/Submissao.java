@@ -195,4 +195,8 @@ public class Submissao {
     public boolean podeSerProcessada() {
         return this.statusAtual == StatusSubmissao.EM_FILA;
     }
+
+    public StatusSubmissao getStatusAtual() {
+        return this.statusAtual;
+    }
 }
