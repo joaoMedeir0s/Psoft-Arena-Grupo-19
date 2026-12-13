@@ -56,4 +56,7 @@ public interface SubmissaoRepository extends JpaRepository<Submissao, Long> {
             Turma turma,
             Estudante estudante
     );
+
+
+    List<Submissao> findByAtividadeTurmaOrderByDataHoraSubmissaoDesc(Turma turma);
 }
