@@ -42,40 +42,40 @@ import _9.PsoftArena.dto.request.SubmissaoRequest;
 @Transactional
 class SubmissaoControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+        @Autowired
+        private MockMvc mockMvc;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+        @Autowired
+        private ObjectMapper objectMapper;
 
-    @Autowired
-    private ProfessorRepository professorRepository;
+        @Autowired
+        private ProfessorRepository professorRepository;
 
-    @Autowired
-    private TurmaRepository turmaRepository;
+        @Autowired
+        private TurmaRepository turmaRepository;
 
-    @Autowired
-    private EstudanteRepository estudanteRepository;
+        @Autowired
+        private EstudanteRepository estudanteRepository;
 
-    @Autowired
-    private ProblemaRepository problemaRepository;
+        @Autowired
+        private ProblemaRepository problemaRepository;
 
-    @Autowired
-    private EstrategiaRepository estrategiaRepository;
+        @Autowired
+        private EstrategiaRepository estrategiaRepository;
 
-    @Autowired
-    private AtividadeRepository atividadeRepository;
+        @Autowired
+        private AtividadeRepository atividadeRepository;
 
-    @Autowired
-    private SubmissaoRepository submissaoRepository;
+        @Autowired
+        private SubmissaoRepository submissaoRepository;
 
-    private Estudante estudanteMatriculado;
-    private Estudante estudanteForaDaTurma;
-    private ConfiguracaoLLM llmPadrao;
-    private Atividade atividadeAberta;
+        private Estudante estudanteMatriculado;
+        private Estudante estudanteForaDaTurma;
+        private ConfiguracaoLLM llmPadrao;
+        private Atividade atividadeAberta;
 
-    @BeforeEach
-    void setUp() {
+        @BeforeEach
+        void setUp() {
         Professor professor = professorRepository.save(
                 new Professor("SIAPE-01", "Prof. Ana", "ana@ufcg.edu.br")
         );
@@ -127,10 +127,10 @@ class SubmissaoControllerTest {
                         llmPadrao
                 )
         );
-    }
+        }
 
-    @Test
-    void deveSubmeterCodigoEIncrementarVersaoAutomaticamente() throws Exception {
+        @Test
+        void deveSubmeterCodigoEIncrementarVersaoAutomaticamente() throws Exception {
         SubmissaoRequest primeiraSubmissao = new SubmissaoRequest(
                 estudanteMatriculado.getMatricula().getCodigo(),
                 atividadeAberta.getId(),
@@ -155,10 +155,10 @@ class SubmissaoControllerTest {
                         .content(objectMapper.writeValueAsString(segundaSubmissao)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.versao").value(2));
-    }
+        }
 
-    @Test
-    void deveRejeitarSubmissaoDeEstudanteNaoMatriculadoNaTurma() throws Exception {
+        @Test
+        void deveRejeitarSubmissaoDeEstudanteNaoMatriculadoNaTurma() throws Exception {
         SubmissaoRequest request = new SubmissaoRequest(
                 estudanteForaDaTurma.getMatricula().getCodigo(),
                 atividadeAberta.getId(),
@@ -169,10 +169,10 @@ class SubmissaoControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
-    }
+        }
 
-    @Test
-    void deveRejeitarSubmissaoQuandoAtividadeEstiverEncerrada() throws Exception {
+        @Test
+        void deveRejeitarSubmissaoQuandoAtividadeEstiverEncerrada() throws Exception {
         atividadeAberta.encerrar();
         atividadeRepository.save(atividadeAberta);
 
@@ -186,10 +186,10 @@ class SubmissaoControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
-    }
+        }   
 
-    @Test
-    void deveConsultarDetalhesHistoricoEAvaliacaoFinalDaSubmissao() throws Exception {
+        @Test
+        void deveConsultarDetalhesHistoricoEAvaliacaoFinalDaSubmissao() throws Exception {
         Submissao submissao = new Submissao(
                 1,
                 "public class Conta { }",
@@ -225,5 +225,86 @@ class SubmissaoControllerTest {
                         .value(true))
                 .andExpect(jsonPath("$.avaliacaoFinal.avaliacoesModelos[0].nota")
                         .value(9.5));
-    }
+        }
+
+        @Test
+        void deveConsultarResultadoApenasParaEstudanteDonoEAposConclusao_US11() throws Exception {
+        Submissao submissao = new Submissao(1, "public class Conta { }", estudanteMatriculado, atividadeAberta);
+        submissao.enfileirar();
+        submissao = submissaoRepository.save(submissao);
+
+        // Antes da conclusão -> 409 Conflict
+        mockMvc.perform(get("/submissoes/{id}/resultado", submissao.getId())
+                        .param("matriculaEstudante", estudanteMatriculado.getMatricula().getCodigo()))
+                .andExpect(status().isConflict());
+
+        // Conclui a avaliação
+        submissao.iniciarProcessamento();
+        AvaliacaoModeloLLM modelo = new AvaliacaoModeloLLM(9.0, "Aplicou Strategy.", "Boa separação.", true, llmPadrao);
+        submissao.concluir(new AvaliacaoFinal(9.0, "Aplicou Strategy.", "Boa separação.", List.of(modelo)));
+        submissao = submissaoRepository.save(submissao);
+
+        // Outro estudante tentando consultar -> 403 Forbidden
+        mockMvc.perform(get("/submissoes/{id}/resultado", submissao.getId())
+                        .param("matriculaEstudante", estudanteForaDaTurma.getMatricula().getCodigo()))
+                .andExpect(status().isForbidden());
+
+        // Estudante dono consultando após conclusão -> 200 OK
+        mockMvc.perform(get("/submissoes/{id}/resultado", submissao.getId())
+                        .param("matriculaEstudante", estudanteMatriculado.getMatricula().getCodigo()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.submissaoId").value(submissao.getId()))
+                .andExpect(jsonPath("$.versao").value(1))
+                .andExpect(jsonPath("$.situacaoAvaliacao").value("CONCLUIDA"))
+                .andExpect(jsonPath("$.nota").value(9.0))
+                .andExpect(jsonPath("$.justificativa").value("Boa separação."))
+                .andExpect(jsonPath("$.evidencias").value("Aplicou Strategy."));
+        }
+
+        @Test
+        void deveListarHistoricoCompletoDeSubmissoesDoEstudante_US13() throws Exception {
+        Submissao v1 = new Submissao(1, "public class V1 { }", estudanteMatriculado, atividadeAberta);
+        v1.enfileirar();
+        submissaoRepository.save(v1);
+
+        Submissao v2 = new Submissao(2, "public class V2 { }", estudanteMatriculado, atividadeAberta);
+        v2.enfileirar();
+        submissaoRepository.save(v2);
+
+        mockMvc.perform(get("/submissoes/estudante/{matricula}", estudanteMatriculado.getMatricula().getCodigo()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].versao").value(2))
+                .andExpect(jsonPath("$[1].versao").value(1));
+        }
+
+        @Test
+        void deveListarSubmissoesDaAtividadeComFiltroDeStatusParaProfessor_US14() throws Exception {
+        Submissao concluida = new Submissao(1, "public class Ok { }", estudanteMatriculado, atividadeAberta);
+        concluida.enfileirar();
+        concluida.iniciarProcessamento();
+        AvaliacaoModeloLLM modelo = new AvaliacaoModeloLLM(8.5, "Evidência", "Justificativa", true, llmPadrao);
+        concluida.concluir(new AvaliacaoFinal(8.5, "Evidência", "Justificativa", List.of(modelo)));
+        submissaoRepository.save(concluida);
+
+        Submissao comFalha = new Submissao(2, "public class Erro { }", estudanteMatriculado, atividadeAberta);
+        comFalha.enfileirar();
+        comFalha.iniciarProcessamento();
+        comFalha.registrarFalha("Erro 500");
+        submissaoRepository.save(comFalha);
+
+        // Filtrando apenas CONCLUIDA -> retorna 1
+        mockMvc.perform(get("/submissoes/atividade/{atividadeId}", atividadeAberta.getId())
+                        .param("matriculaProfessor", "SIAPE-01")
+                        .param("status", "CONCLUIDA"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].statusAtual").value("CONCLUIDA"));
+
+        // Outro professor tentando listar -> 403 Forbidden
+        Professor outroProf = professorRepository.save(new Professor("SIAPE-99", "Prof. Bruno", "bruno@ufcg.edu.br"));
+        mockMvc.perform(get("/submissoes/atividade/{atividadeId}", atividadeAberta.getId())
+                        .param("matriculaProfessor", outroProf.getMatriculaDocente().getCodigo()))
+                .andExpect(status().isForbidden());
+        }
 }

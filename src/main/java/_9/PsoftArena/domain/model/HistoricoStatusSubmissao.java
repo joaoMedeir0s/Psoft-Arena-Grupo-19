@@ -34,13 +34,17 @@ public class HistoricoStatusSubmissao {
     @Column(length = 500)
     private String observacao;
 
+    @Column (nullable = false)
+    private int numeroTentativa;
+
     protected HistoricoStatusSubmissao() {
     }
 
-    public HistoricoStatusSubmissao(StatusSubmissao statusAnterior, StatusSubmissao statusNovo, String observacao) {
+    public HistoricoStatusSubmissao(StatusSubmissao statusAnterior, StatusSubmissao statusNovo, String observacao, int numeroTentativa) {
         this.statusAnterior = statusAnterior;
         this.statusNovo = statusNovo;
         this.dataHoraMudanca = LocalDateTime.now();
         this.observacao = observacao;
+        this.numeroTentativa = numeroTentativa;
     }
 }

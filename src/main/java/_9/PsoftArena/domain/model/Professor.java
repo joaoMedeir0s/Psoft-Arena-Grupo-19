@@ -23,6 +23,31 @@ public class Professor extends Usuario {
     protected Professor() {
     }
 
+     @Override
+    public int hashCode() {
+        final int prime = 31;
+        int result = 1;
+        result = prime * result + ((matriculaDocente == null) ? 0 : matriculaDocente.hashCode());
+        return result;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj)
+            return true;
+        if (obj == null)
+            return false;
+        if (getClass() != obj.getClass())
+            return false;
+        Professor other = (Professor) obj;
+        if (matriculaDocente == null) {
+            if (other.matriculaDocente != null)
+                return false;
+        } else if (!matriculaDocente.equals(other.matriculaDocente))
+            return false;
+        return true;
+    }
+
     // Construtor padrao exigido pelo JPA / Hibernate
     public Professor(String codigoMatriculaDocente, String nome, String email) {
         super(nome, email);

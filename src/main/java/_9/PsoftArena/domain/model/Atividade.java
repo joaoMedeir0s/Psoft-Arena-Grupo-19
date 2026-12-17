@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -121,5 +122,19 @@ public class Atividade {
 
     public List<ConfiguracaoLLM> getConfiguracoesLLM() {
         return Collections.unmodifiableList(configuracoesLLM);
+    }
+
+    public boolean podeConsultarDesempenho() {
+        return this.status == StatusAtividade.CONCLUIDA;
+    }
+
+    public boolean pertenceAoProfessor(Professor professor) {
+        return professor != null
+            && this.turma != null
+            && Objects.equals(this.turma.getProfessor(), professor);
+    }
+
+    public RelatorioDesempenhoAtividade gerarRelatorioDesempenho(List<Submissao> submissoes) {
+        return new RelatorioDesempenhoAtividade(this, submissoes);
     }
 }

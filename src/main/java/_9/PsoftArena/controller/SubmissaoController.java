@@ -13,7 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import _9.PsoftArena.domain.model.StatusSubmissao;
 import _9.PsoftArena.dto.request.SubmissaoRequest;
+import _9.PsoftArena.dto.response.ConsultaResultadoAvaliacaoResponse;
 import _9.PsoftArena.dto.response.SubmissaoResponse;
 import _9.PsoftArena.service.SubmissaoService;
 import jakarta.validation.Valid;
@@ -30,7 +32,6 @@ public class SubmissaoController {
 
     /**
      * US8: Estudante envia uma nova versão de solução em Java para uma atividade aberta.
-     * Cria a submissão com versão incremental e encaminha para a fila assíncrona.
      */
     @PostMapping
     public ResponseEntity<SubmissaoResponse> enviarSubmissao(@RequestBody @Valid SubmissaoRequest request) {
@@ -43,34 +44,77 @@ public class SubmissaoController {
     }
 
     /**
-     * US9 e US10: Consulta os detalhes de uma submissão específica, incluindo
-     * o status atual, histórico completo de transições e o resultado da avaliação (se concluída).
+     * US9 e US10: Consulta os detalhes de uma submissão específica.
      */
     @GetMapping("/{id}")
     public ResponseEntity<SubmissaoResponse> buscarSubmissaoPorId(@PathVariable Long id) {
-        SubmissaoResponse response = submissaoService.buscarPorId(id);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(submissaoService.buscarPorId(id));
     }
 
     /**
-     * US8 e US9: Lista todas as versões submetidas por um estudante em uma atividade,
-     * permitindo acompanhar o histórico de tentativas (v1, v2, v3...).
+     * US8 e US9: Lista todas as versões submetidas por um estudante em uma atividade.
      */
     @GetMapping
     public ResponseEntity<List<SubmissaoResponse>> listarSubmissoesPorAtividadeEEstudante(
             @RequestParam Long atividadeId,
             @RequestParam String matriculaEstudante) {
-        List<SubmissaoResponse> submissoes = submissaoService
-                .listarPorAtividadeEEstudante(atividadeId, matriculaEstudante);
-        return ResponseEntity.ok(submissoes);
+        return ResponseEntity.ok(
+                submissaoService.listarPorAtividadeEEstudante(atividadeId, matriculaEstudante)
+        );
     }
 
     /**
-     * US9 e US10 (Visão do Professor): Lista todas as submissões enviadas para uma atividade.
+     * US11: Estudante consulta o resultado consolidado (nota, justificativa e evidências)
+     * de sua própria submissão após a conclusão da avaliação.
+     */
+    @GetMapping("/{id}/resultado")
+    public ResponseEntity<ConsultaResultadoAvaliacaoResponse> consultarResultado(
+            @PathVariable Long id,
+            @RequestParam String matriculaEstudante) {
+        return ResponseEntity.ok(submissaoService.consultarResultado(id, matriculaEstudante));
+    }
+
+    /**
+     * US12: Professor responsável solicita o reprocessamento de uma submissão com status FALHA.
+     */
+    @PostMapping("/{id}/reprocessar")
+    public ResponseEntity<Void> reprocessar(
+            @PathVariable Long id,
+            @RequestParam String matriculaProfessor) {
+        submissaoService.reprocessar(id, matriculaProfessor);
+        return ResponseEntity.accepted().build();
+    }
+
+    /**
+     * US13: Estudante consulta seu histórico completo de submissões em todas as atividades/turmas.
+     */
+    @GetMapping("/estudante/{matriculaEstudante}")
+    public ResponseEntity<List<SubmissaoResponse>> listarHistoricoPorEstudante(
+            @PathVariable String matriculaEstudante) {
+        return ResponseEntity.ok(submissaoService.listarHistoricoPorEstudante(matriculaEstudante));
+    }
+
+    /**
+     * US14: Professor responsável lista as submissões de uma atividade,
+     * com filtro opcional por status (ex: SUBMETIDA, EM_FILA, PROCESSANDO, CONCLUIDA, FALHA).
      */
     @GetMapping("/atividade/{atividadeId}")
-    public ResponseEntity<List<SubmissaoResponse>> listarSubmissoesDaAtividade(@PathVariable Long atividadeId) {
-        List<SubmissaoResponse> submissoes = submissaoService.listarPorAtividade(atividadeId);
-        return ResponseEntity.ok(submissoes);
+    public ResponseEntity<List<SubmissaoResponse>> listarSubmissoesDaAtividade(
+            @PathVariable Long atividadeId,
+            @RequestParam(required = false) String matriculaProfessor,
+            @RequestParam(required = false) StatusSubmissao status) {
+        if (matriculaProfessor != null && !matriculaProfessor.isBlank()) {
+            return ResponseEntity.ok(
+                    submissaoService.listarPorAtividadeEProfessor(atividadeId, matriculaProfessor, status)
+            );
+        }
+        return ResponseEntity.ok(submissaoService.listarPorAtividade(atividadeId));
+    }
+
+    // PARA TESTES
+    @PostMapping("/{id}/forcar-falha")
+    public void forcarFalha(@PathVariable Long id) {
+        submissaoService.iniciarProcessamento(id);
+        submissaoService.registrarFalha(id, "Falha simulada");
     }
 }

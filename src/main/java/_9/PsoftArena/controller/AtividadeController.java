@@ -14,10 +14,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import _9.PsoftArena.service.AtividadeService;
-import _9.PsoftArena.dto.response.AtividadeResponse;
-import _9.PsoftArena.dto.request.ConfiguracaoLLMRequest;
 import _9.PsoftArena.dto.request.AtividadeRequest;
+import _9.PsoftArena.dto.request.ConfiguracaoLLMRequest;
+import _9.PsoftArena.dto.response.AtividadeResponse;
+import _9.PsoftArena.dto.response.RelatorioDesempenhoAtividadeResponse;
+import _9.PsoftArena.service.AtividadeService;
 import jakarta.validation.Valid;
 
 @RestController
@@ -84,5 +85,18 @@ public class AtividadeController {
             @RequestParam String matriculaEstudante) {
         AtividadeResponse response = atividadeService.buscarAtividadeParaEstudante(id, matriculaEstudante);
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * US15: Professor responsável consulta o desempenho geral da turma e o desempenho
+     * individual dos estudantes após a conclusão da atividade.
+     */
+    @GetMapping("/{id}/desempenho")
+    public ResponseEntity<RelatorioDesempenhoAtividadeResponse> consultarDesempenho(
+            @PathVariable Long id,
+            @RequestParam String matriculaProfessor) {
+        RelatorioDesempenhoAtividadeResponse relatorio =
+                atividadeService.consultarDesempenho(id, matriculaProfessor);
+        return ResponseEntity.ok(relatorio);
     }
 }
